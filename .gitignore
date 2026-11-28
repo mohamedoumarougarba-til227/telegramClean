@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.session*
+*.sqlite*
+*.db
+.env
+.env.*
+*.csv
+*.log
+*.zip
+*.exe
+build/
+dist/
+.pytest_cache/
+config.local.*
