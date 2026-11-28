@@ -1,0 +1,20 @@
+TIL — Telegram Cleaner 1.2
+
+Fermez la version précédente, extrayez le ZIP, puis lancez Lancer.bat.
+Python 3.10+ avec Tkinter requis. Les dépendances sont installées localement.
+Récupérez votre API ID et API HASH sur https://my.telegram.org.
+
+1. Connecter : QR recommandé (Telegram > Paramètres > Appareils > Connecter un appareil).
+2. Analyser / Actualiser : réutilise la connexion, sans nouveau QR.
+3. Vérifier les catégories et exceptions, trier, sélectionner ou exporter la simulation.
+4. Nettoyer : lire le résumé puis confirmer en tapant SUPPRIMER.
+5. Après un arrêt ou une erreur, actualiser avant de reprendre.
+
+Les paramètres de sélection sont appliqués lors de l'analyse. La case groupes récents
+ne les coche pas automatiquement. Les filtres ne désélectionnent pas les lignes masquées.
+Les comptes dont le statut est masqué ne sont pas automatiquement considérés inactifs.
+Les suppressions sont irréversibles. Sauvegardez les conversations importantes.
+Ne partagez jamais votre fichier session.session, vos clés, vos codes ou vos rapports.
+Les nouveaux rapports se trouvent dans %LOCALAPPDATA%\TIL-TelegramCleaner\reports.
+Les anciens rapports restent dans le dossier parent. La session existante est conservée.
+Voir README.md pour les règles, protections et limites. Version 1.2 à valider sur Windows.
