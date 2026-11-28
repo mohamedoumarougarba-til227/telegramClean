@@ -44,7 +44,7 @@ class Window(QMainWindow):
         self.events=queue.Queue();self.engine=Engine(lambda *args:self.events.put(args))
         self.account=None;self.rows={};self.selected=set();self.excluded=set();self.job=None
         self.busy=None;self.fresh=False;self.rendering=False;self.qr=None;self.qr_label=None;self.close_requested=False
-        self.last_account=store.data.get("last_account")
+        self.last_account=store.data.get("last_account");self.loading=True
         self.setWindowTitle("telegramClean • TIL | "+VERSION);self.setWindowIcon(icon());self.resize(1350,810);self.setMinimumSize(980,650)
         self.labels=[];self.buttons=[];self.build();self.load_settings()
         if self.last_account:
@@ -52,7 +52,7 @@ class Window(QMainWindow):
         self.tray=QSystemTrayIcon(icon(),self)
         if QSystemTrayIcon.isSystemTrayAvailable(): self.tray.show()
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(75)
-        self.update_language();self.apply_theme();self.refresh();self.controls()
+        self.loading=False;self.update_language();self.apply_theme();self.refresh();self.controls();self.save_settings()
     def tr(self,en,fr): return fr if self.fr else en
     def reason(self,text):
         if self.fr:return text
@@ -96,7 +96,8 @@ class Window(QMainWindow):
         options.addStretch();layout.addLayout(options)
         for w in (self.months,self.unknown,self.recent):
             (w.valueChanged if w is self.months else w.toggled).connect(self.criteria_changed)
-        for w in (self.notify_end,self.notify_errors,self.remember):w.toggled.connect(self.save_settings)
+        for w in (self.notify_end,self.notify_errors):w.toggled.connect(self.save_settings)
+        self.remember.toggled.connect(self.remember_changed)
         toolbar=QHBoxLayout()
         self.scan_btn=self.button("Scan / refresh","Analyser / actualiser",self.scan,sp.SP_BrowserReload,True)
         self.suggest_btn=self.button("Select suggestions","Cocher suggestions",self.suggest)
@@ -132,7 +133,7 @@ class Window(QMainWindow):
         self.reports_btn=self.button("Reports","Rapports",lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(ROOT))))
         for b in (self.delete_btn,self.archive_btn,self.pause_btn,self.resume_btn,self.stop_btn,self.retry_btn,self.export_btn,self.history_btn,self.reports_btn):action.addWidget(b)
         layout.addLayout(action);self.progress=QProgressBar();self.progress.setRange(0,1);self.progress.setValue(0);layout.addWidget(self.progress)
-        self.status=QLabel();self.status.setWordWrap(True);layout.addWidget(self.status)
+        self.status=QLabel();self.status.setTextFormat(Qt.TextFormat.PlainText);self.status.setWordWrap(True);layout.addWidget(self.status)
     def load_settings(self):
         self.language.setCurrentIndex(1 if self.fr else 0);self.theme.setCurrentIndex(1 if self.settings.get("theme")=="dark" else 0)
         self.months.setValue(int(self.settings.get("months",6)));self.unknown.setChecked(bool(self.settings.get("unknown",False)));self.recent.setChecked(bool(self.settings.get("recent",False)))
@@ -140,13 +141,22 @@ class Window(QMainWindow):
         self.remember.setChecked(self.settings.get("remember",False))
         if self.remember.isChecked():
             try:
-                import keyring
+                from keyring.backends.Windows import WinVaultKeyring
+                keyring=WinVaultKeyring()
                 saved=json.loads(keyring.get_password("TIL-telegramClean","api") or "{}")
                 self.api.setText(saved.get("api",""));self.secret.setText(saved.get("hash",""));self.phone.setText(saved.get("phone",""))
             except Exception:pass
     def save_settings(self,*_):
-        if not hasattr(self,"status"):return
+        if not hasattr(self,"status") or self.loading:return
         self.store.set_settings(dict(language="fr" if self.fr else "en",theme=self.theme.currentData(),months=self.months.value(),unknown=self.unknown.isChecked(),recent=self.recent.isChecked(),finish_alerts=self.notify_end.isChecked(),error_alerts=self.notify_errors.isChecked(),remember=self.remember.isChecked()))
+    def remember_changed(self,value):
+        if not self.loading and not value:
+            try:
+                from keyring.backends.Windows import WinVaultKeyring
+                keyring=WinVaultKeyring()
+                keyring.delete_password("TIL-telegramClean","api")
+            except Exception:pass
+        self.save_settings()
     def language_changed(self,*_):
         self.fr=self.language.currentIndex()==1
         if hasattr(self,"table"):self.update_language();self.refresh();self.save_settings()
@@ -187,7 +197,13 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         if self.account is None:return
         cached=[{k:r.get(k) for k in ("id","name","username","cat","date","reason","auto","allowed","archived")} for r in self.rows.values()]
         self.store.update(self.account,inventory=cached,selected=sorted(self.selected),excluded=sorted(self.excluded))
-    def status_text(self,text):self.status.setText(self.reason(str(text)))
+    def status_text(self,text):self.status.setText(self.translate_status(str(text)))
+    def translate_status(self,s):
+        if self.fr:
+            for en,fr in [("Processing ","Traitement : "),("Disconnected","Déconnecté"),("Batch finished. Refresh before another operation.","Lot terminé. Actualisez avant une autre opération.")]:s=s.replace(en,fr)
+        else:
+            for fr,en in [("Limite Telegram : attente de ","Telegram rate limit: waiting "),("Analyse : ","Scanning: "),("conversations analysées ; seuil : ","dialogs scanned; cutoff: "),("Vérifiez les sélections.","Review your selection."),("Analyse interrompue : relancer avant nettoyage.","Scan interrupted; refresh before cleaning."),("Connexion réussie. Cliquez sur Analyser / Actualiser.","Connected. Click Scan / refresh."),("Code envoyé à votre conversation officielle Telegram sur un autre appareil.","Code sent to your official Telegram chat on another device."),("Code envoyé par SMS.","Code sent by SMS."),("Code envoyé à votre adresse e-mail de connexion Telegram.","Code sent to your Telegram login email."),("Code communiqué par appel téléphonique.","Code delivered by phone call."),("Saisissez le code ici :","Enter the code:"),("Mot de passe de double authentification :","Two-step verification password:"),("Numéro international :","International phone number:")]:s=s.replace(fr,en)
+        return self.reason(s)
     def controls(self):
         if not hasattr(self,"table"):return
         idle=self.busy is None;ready=idle and self.account is not None and self.fresh
@@ -210,12 +226,14 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         except ValueError:self.alert("Valid API ID and hash required.","API ID et hash valides requis.");return
         if self.remember.isChecked():
             try:
-                import keyring
+                from keyring.backends.Windows import WinVaultKeyring
+                keyring=WinVaultKeyring()
                 keyring.set_password("TIL-telegramClean","api",json.dumps({"api":str(api),"hash":secret,"phone":self.phone.text()}))
             except Exception:self.alert("Credential vault unavailable; not saved.","Coffre indisponible ; identifiants non enregistrés.")
         else:
             try:
-                import keyring
+                from keyring.backends.Windows import WinVaultKeyring
+                keyring=WinVaultKeyring()
                 keyring.delete_password("TIL-telegramClean","api")
             except Exception:pass
         self.begin("connect",self.engine.connect_only(api,secret,self.phone.text().strip(),self.mode.currentData()))
@@ -282,12 +300,21 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         d=QDialog(self);d.setWindowTitle(self.tr("Persistent exclusions","Exclusions persistantes"));d.resize(600,420);l=QVBoxLayout(d)
         t=QTableWidget(0,2);t.setHorizontalHeaderLabels(["ID",self.tr("Conversation","Conversation")]);t.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection);t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows);t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers);t.horizontalHeader().setStretchLastSection(True)
         for k in sorted(self.excluded):
-            n=t.rowCount();t.insertRow(n);t.setItem(n,0,QTableWidgetItem(k));t.setItem(n,1,QTableWidgetItem(self.rows.get(k,{}).get("name","—")))
+            n=t.rowCount();t.insertRow(n);item=QTableWidgetItem(k);item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable);item.setCheckState(Qt.CheckState.Unchecked);t.setItem(n,0,item);t.setItem(n,1,QTableWidgetItem(self.rows.get(k,{}).get("name","—")))
         l.addWidget(t)
         b=QPushButton(self.tr("Remove highlighted exclusions","Retirer les exclusions sélectionnées"))
         def remove():
-            ids={t.item(i.row(),0).text() for i in t.selectionModel().selectedRows()};self.excluded.difference_update(ids);self.persist_review();self.refresh();d.accept()
-        b.clicked.connect(remove);l.addWidget(b);d.exec()
+            ids={t.item(i.row(),0).text() for i in t.selectionModel().selectedRows()}|{t.item(i,0).text() for i in range(t.rowCount()) if t.item(i,0).checkState()==Qt.CheckState.Checked};self.excluded.difference_update(ids);self.persist_review();self.refresh();d.accept()
+        b.clicked.connect(remove);l.addWidget(b)
+        add=QPushButton(self.tr("Add by exact name, username or ID","Ajouter par nom exact, pseudo ou ID"))
+        def add_exact():
+            value,ok=QInputDialog.getText(d,"telegramClean",self.tr("Exact name, @username or ID","Nom exact, @pseudo ou ID"))
+            if not ok:return
+            value=value.strip().casefold().lstrip("@")
+            matches={k for k,r in self.rows.items() if value and value in {k,r.get("username","").casefold(),r.get("name","").casefold()}}
+            if not matches:self.alert("No match in current inventory.","Aucun résultat dans l’inventaire.");return
+            self.excluded.update(matches);self.selected.difference_update(matches);self.persist_review();self.refresh();d.accept()
+        add.clicked.connect(add_exact);l.addWidget(add);d.exec()
     def update_stats(self):
         c=Counter(r.get("cat") for r in self.rows.values());states=Counter(x["status"] for x in self.queue_states().values())
         self.stats.setText(f"{len(self.rows)} "+self.tr("dialogs","conversations")+f"  •  {len(self.selected)} "+self.tr("checked","cochées")+f"  •  {len(self.excluded)} "+self.tr("excluded","exclues")+"  |  "+"  ·  ".join(self.tr(CATEGORIES.get(k,k),k)+": "+str(v) for k,v in sorted(c.items())))
@@ -302,6 +329,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         if not rows:self.alert("No eligible dialogs.","Aucune conversation éligible.");return
         summary="\n".join(self.tr(CATEGORIES.get(k,k),k)+": "+str(v) for k,v in Counter(r["cat"] for r in rows).items())
         if not self.confirm(f"{action.upper()} {len(rows)} dialogs?\n{summary}\nDeletion is irreversible; groups/channels will be left. Archive only moves dialogs.",f"{action.upper()} {len(rows)} conversations ?\n{summary}\nLa suppression est irréversible ; les groupes/canaux seront quittés. L'archivage déplace seulement."):return
+        if any(self.queue_states().get(str(r["id"]),{}).get("status")=="uncertain" for r in rows) and not self.confirm("Some prior outcomes are uncertain. Verify them in Telegram first. Continue?","Certains résultats précédents sont incertains. Vérifiez-les dans Telegram. Continuer ?"):return
         if action=="delete":
             word=self.tr("DELETE","SUPPRIMER");v,ok=QInputDialog.getText(self,"telegramClean",self.tr("Type ","Saisissez ")+word)
             if not ok or v!=word:return
@@ -362,7 +390,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                 if kind=="status":self.status_text(a[0])
                 elif kind=="progress":self.progress.setRange(0,max(1,a[1]));self.progress.setValue(a[0])
                 elif kind=="ask":
-                    prompt,secret,answer=a;v,ok=QInputDialog.getText(self,"Telegram",prompt,QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal);answer.put(v if ok else None)
+                    prompt,secret,answer=a;v,ok=QInputDialog.getText(self,"Telegram",self.translate_status(prompt),QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal);answer.put(v if ok else None)
                 elif kind=="qr":self.show_qr(*a)
                 elif kind=="qr_close":self.hide_qr()
                 elif kind=="account":
@@ -373,7 +401,8 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                 elif kind=="rows":
                     if not self.engine.stop.is_set():
                         previously=set(self.rows);self.rows={str(r["id"]):r for r in a[0]};self.fresh=True
-                        self.selected={k for k in self.rows if self.eligible(k) and (k in self.selected or (k not in previously and self.rows[k]["auto"]))}
+                        states=self.queue_states()
+                        self.selected={k for k in self.rows if self.eligible(k) and states.get(k,{}).get("status") not in ("uncertain","done") and (k in self.selected or (k not in previously and self.rows[k]["auto"]))}
                         self.persist_review();self.refresh()
                 elif kind=="job_changed":self.refresh()
                 elif kind=="removed":
@@ -385,8 +414,8 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                 elif kind=="item_error":self.notify(self.tr("Operation failed: ","Échec : ")+a[1],True,True)
                 elif kind=="job_done":
                     c=Counter(x["status"] for x in self.job.snapshot())
-                    msg=self.tr(f"Finished: {c['done']} success, {c['failed']} failed, {c['pending']} pending.",f"Terminé : {c['done']} réussites, {c['failed']} échecs, {c['pending']} en attente.")
-                    self.notify(msg,bool(c["failed"]));self.status_text(msg);self.fresh=False
+                    msg=self.tr(f"Finished: {c['done']} successful, {c['failed']} failed, {c['uncertain']} uncertain, {c['skipped']} skipped, {c['pending']} pending.",f"Terminé : {c['done']} réussites, {c['failed']} échecs, {c['uncertain']} incertaines, {c['skipped']} ignorées, {c['pending']} en attente.")
+                    self.notify(msg,bool(c["failed"] or c["uncertain"]));self.status_text(msg);self.fresh=False
                     if self.notify_end.isChecked():QMessageBox.information(self,"telegramClean",msg+"\n"+a[0])
                 elif kind in ("done","error"):
                     was=self.busy;self.busy=None;self.hide_qr()
@@ -395,15 +424,18 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                         self.notify(a[0],True);QMessageBox.warning(self,"telegramClean",a[0])
                     elif was!="job":self.status_text(a[0])
                     self.controls();self.refresh()
+                    if self.progress.maximum()==0:self.progress.setRange(0,1);self.progress.setValue(0)
+                    if self.close_requested:QTimer.singleShot(0,self.close)
         except queue.Empty:pass
         except Exception as exc:
             self.status_text(str(exc));self.fresh=False;self.controls()
             QMessageBox.warning(self,"telegramClean",str(exc))
     def closeEvent(self,event):
         if self.busy:
-            if self.confirm("An operation is active. Stop safely and close after it finishes?","Une opération est active. Arrêter proprement et fermer à la fin ?"):self.stop()
+            if self.confirm("An operation is active. Stop safely and close after it finishes?","Une opération est active. Arrêter proprement et fermer à la fin ?"):
+                self.close_requested=True;self.stop()
             event.ignore();return
-        if not self.confirm("Close telegramClean? The local session and review will be retained.","Fermer telegramClean ? La session et la sélection seront conservées."):event.ignore();return
+        if not self.close_requested and not self.confirm("Close telegramClean? The local session and review will be retained.","Fermer telegramClean ? La session et la sélection seront conservées."):event.ignore();return
         try:
             self.persist_review();self.save_settings()
             if self.engine.client:
