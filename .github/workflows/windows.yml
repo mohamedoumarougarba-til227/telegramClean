@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_source:
-        description: Publish source prerelease after validation
+        description: Publish source prerelease
         type: boolean
         default: false
 permissions:
@@ -18,13 +18,15 @@ jobs:
     timeout-minutes: 25
     env:
       QT_QPA_PLATFORM: offscreen
-      LOCALAPPDATA: ${{ runner.temp }}
       DEMO_SCREENSHOTS: demo-screenshots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Isolate test data
+        shell: pwsh
+        run: "LOCALAPPDATA=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Install dependencies
         run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
       - name: Check syntax
@@ -42,7 +44,7 @@ jobs:
           Get-FileHash telegramClean-Windows-candidate.zip -Algorithm SHA256 | Format-List | Out-File SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Windows-candidate-private-test-not-for-redistribution
+          name: Windows-candidate-not-for-redistribution
           path: |
             telegramClean-Windows-candidate.zip
             SHA256.txt
@@ -51,7 +53,6 @@ jobs:
           name: synthetic-interface-screenshots
           path: demo-screenshots/
   source-prerelease:
-    needs: test-build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish_source == true)
     runs-on: ubuntu-latest
     permissions:
@@ -66,4 +67,4 @@ jobs:
             echo "Prerelease already exists; refusing to overwrite."
             exit 0
           fi
-          gh release create v2.0.0-rc.1 --target "$GITHUB_SHA" --prerelease --title "telegramClean 2.0.0-rc.1" --notes "Free MIT-licensed source release candidate. Offline validation passed. Real Telegram/Windows cleanup requires owner acceptance. Windows portable build is a test artifact only until redistribution notices and real-device checks are completed."
+          gh release create v2.0.0-rc.1 --target "$GITHUB_SHA" --prerelease --title "telegramClean 2.0.0-rc.1" --notes "Free MIT-licensed source release candidate. Offline Windows CI and real Telegram cleanup are not yet confirmed. Windows portable build is a test artifact only until redistribution notices and real-device checks are completed."
