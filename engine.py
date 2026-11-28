@@ -186,12 +186,16 @@ class Engine:
                         continue
                     item=job.take()
                     if item is None:
+                        if job.paused() and not job.stopped():
+                            await asyncio.sleep(.25)
+                            continue
                         break
                     ident=item["id"]
                     r=rows.get(ident)
                     self.post("job_changed")
                     self.post("status",f"Processing {item['name']}")
                     blocked=False
+                    mutation_started=False
                     try:
                         if not r or not r["allowed"] or r["cat"]=="Protégé":
                             raise RuntimeError("Fresh eligible conversation required")
@@ -215,17 +219,21 @@ class Engine:
                         if r["cat"]=="Canal" and not getattr(current,"broadcast",False):
                             raise RuntimeError("Channel identity no longer confirmed")
                         if item["action"]=="archive":
+                            mutation_started=True
                             await self.api_call(lambda:self.client.edit_folder(r["peer"],folder=1))
                         else:
                             if r["cat"]=="Bot":
+                                mutation_started=True
                                 await self.api_call(lambda:self.client(functions.contacts.BlockRequest(id=r["peer"])))
                                 blocked=True
+                            mutation_started=True
                             await self.api_call(lambda:self.client.delete_dialog(r["peer"],revoke=False))
                         job.finish(ident,"done","Archived" if item["action"]=="archive" else "Removed from own dialogs")
                         self.post("removed",ident,item["action"])
                     except Exception as exc:
                         detail=("Bot blocked; " if blocked else "")+type(exc).__name__+": "+str(exc)
-                        job.finish(ident,"failed",detail)
+                        uncertain=mutation_started and not isinstance(exc,errors.RPCError)
+                        job.finish(ident,"uncertain" if uncertain else "failed",detail)
                         self.post("item_error",ident,detail)
                     result=job.get(ident)
                     writer.writerow([csv_safe(str(v)) for v in (ident,r["cat"] if r else "",item["action"],result["status"],result["detail"])])
