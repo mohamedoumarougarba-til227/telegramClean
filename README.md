@@ -1,31 +1,55 @@
-# TIL — Telegram Cleaner 1.2
+<p align="center"><img src="assets/logo.svg" width="96" alt="telegramClean logo"></p>
 
-Local desktop utility for reviewing and bulk-cleaning your own Telegram dialogs. / Utilitaire local de nettoyage de conversations Telegram, par Tout Informatique Lazaret (TIL).
+# telegramClean
 
-## Installation (Windows)
+**A free, open-source desktop utility for reviewing, organizing and bulk-cleaning your own Telegram conversations.** Built by Tout Informatique Lazaret (TIL), Niger.
 
-1. Install Python 3.10+ with Tkinter from python.org.
-2. Obtain your own API ID and API hash at https://my.telegram.org (API development tools).
-3. Run `Lancer.bat`. It creates an isolated virtual environment and installs the requirements.
-4. Enter credentials locally and click **Connecter**. QR login: Telegram mobile > Settings > Devices > Link Desktop Device. Phone/code and 2FA are supported when Telegram allows them.
-5. Set the age threshold and exceptions (exact name, @username or ID, comma-separated). Click **Analyser / Actualiser**. The same authenticated connection is reused.
-6. Review categories, selections and optional simulation CSV. Click **Nettoyer**, confirm the summary, then type `SUPPRIMER` to execute.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-For Linux/macOS with Tkinter installed: `python3 -m venv .venv`, activate it, install `pip install -r requirements.txt`, then run `python cleaner.py`. Windows is the primary target.
+> Version 2.0.0-rc.1: release candidate. The 1.1 generation successfully completed a real bulk cleanup, but the new UI and persistent queue require separate Windows validation.
 
-## Rules and safeguards
+![Illustrated layout with fictional data; not a live screenshot](assets/preview.svg)
 
-- Bots: block then delete dialog; channels: leave; old groups: leave when last message is at least six calendar months old (configurable). Recent groups are only eligible with explicit manual opt-in and a fresh scan.
-- Deleted accounts: Telegram's deleted flag. Inactive accounts: exact last-seen date older than the threshold; hidden/approximate last-seen is not proof of six months of inactivity.
-- Signup notifications: only accessible histories consisting entirely of contact-signup service messages. Archived dialogs are included by the default Telethon dialog listing.
-- Protect self, known service accounts, owned groups/channels and exceptions. Pinned suggestions are not automatically checked. Ordinary personal conversations remain protected unless eligible under an explicit rule.
-- Sort/filter, visible suggestions and eligible selections, global deselection, category counts, progress, simulation CSV, two-step confirmation and per-dialog CSV report. Filtering does not clear prior selections; the confirmation includes all selected rows. Re-scan after changing the age or manual eligibility settings.
-- FloodWait is respected, with countdown and cooperative stop. Re-scan before resuming. An interrupted operation may be partially applied; verify in Telegram. No automatic undo or retry across accounts.
+## Features
 
-## Security / confidentialité
+- Native Qt interface; English by default, French, light/dark themes.
+- Independent login, scan/refresh, disconnect and revoke-session actions.
+- QR login, code login, two-step verification and optional Windows Credential Manager storage.
+- Inventory including archives, category filters, search and persistent checkboxes; Ctrl/Shift highlighting.
+- Persistent ID-based exclusions with bulk selection and exact-name lookup.
+- Suggested cleanup of bots, broadcast channels, old groups, deleted accounts, confirmed inactive accounts and signup-only dialogs.
+- Unknown last-seen statuses are not treated as confirmed inactivity.
+- Preview/export, typed deletion confirmation, archive alternative, pause/resume, safe stop, and live deselection of pending items.
+- Local JSON review state and queue history, CSV reports, retry after fresh scan, configurable completion and per-error tray alerts.
+- Respects Telegram FloodWait instead of attempting to bypass it.
 
-The app connects directly to Telegram using Telethon. No hosted backend. Never publish API credentials, phone numbers, login codes, QR tokens, session files, reports or personal screenshots. Sessions live in `%LOCALAPPDATA%\TIL-TelegramCleaner` on Windows; new CSV reports are in its `reports` subfolder. Older reports may remain in the parent folder. Closing the window preserves the session; **Révoquer la session** logs out only this tool. Do not run two instances against the same session file. History removal can be irreversible; export important chats first via official Telegram Desktop. No deliberate deletion for other participants (`revoke=False`); groups/channels are left, not globally destroyed. Secret chats and address-book cleanup are out of scope.
+## Get started
 
-## Status
+1. Extract the source archive and run `Lancer.bat` on Windows with Python 3.10+ (3.12 recommended).
+2. Obtain your own API ID/hash from [my.telegram.org](https://my.telegram.org/).
+3. Connect via QR (Telegram mobile → Settings → Devices → Link Desktop Device) or code.
+4. Scan, review the checkboxes and exclusions, then archive or clean.
 
-1.1: user-reported Windows QR login and real bulk cleanup; successful bulk operations with FloodWait recovery. 1.2: incremental UI/workflow update; live Telegram/Windows validation pending. No claims of guaranteed cleanup or bypassing Telegram limits. License not yet selected by the repository owner; public visibility alone does not grant an open-source license.
+Portable Windows builds, when available, contain the executable plus its runtime files. Extract the entire directory; no installed Python is necessary. The executable is not Authenticode-signed.
+
+Developers: `python -m pip install -r requirements.txt`, `python desktop.py`, `python -m unittest discover -s tests -v`.
+
+The original Tk-based 1.2 implementation remains in `cleaner.py`; the new entry point is `desktop.py`. Close the previous version before opening the new one.
+
+## Safety and privacy
+
+Deletion or leaving a group/channel can be irreversible. This utility acts on your own authenticated account and does not delete groups for all members. Bots are blocked before deletion. Archiving does not block bots or leave groups. Owned dialogs, saved messages and system accounts are protected; pinned suggestions are not automatically checked.
+
+Local session, JSON review state and reports are under `%LOCALAPPDATA%/TIL-TelegramCleaner`. Credentials are not written to JSON; optional credential persistence uses Windows Credential Manager. Never share session files, reports, QR tokens, API keys or authentication codes.
+
+Cached inventory is read-only until login and a fresh scan. Jobs are never automatically resumed after restarting. Ambiguous operations are marked uncertain and require review. Pause/stop take effect after the current request; pending tasks can be deselected. Notifications depend on OS settings.
+
+Independent of Telegram; not endorsed by Telegram. Follow its [API terms](https://core.telegram.org/api/terms). See [SECURITY.md](SECURITY.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [releases](https://github.com/mohamedoumarougarba-til227/telegramClean/releases).
+
+## License
+
+MIT for TIL's original code; dependencies retain their own licenses. Free to use, modify and share.
+
+## Français
+
+Utilitaire gratuit et open source de nettoyage Telegram. Sélectionnez Français dans l'en-tête. Consultez `LISEZ-MOI.txt` avant toute suppression.
