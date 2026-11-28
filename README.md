@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> Version 2.0.0-rc.1: release candidate. The 1.1 generation successfully completed a real bulk cleanup, but the new UI and persistent queue require separate Windows validation.
+> **[Download telegramClean 2.0.0-rc.1](https://github.com/mohamedoumarougarba-til227/telegramClean/releases/tag/v2.0.0-rc.1)** — free, open source and MIT-licensed. The [Windows CI](https://github.com/mohamedoumarougarba-til227/telegramClean/actions/runs/46112582910) passed 13 offline tests and built a portable x64 candidate. Live Telegram validation of 2.0 is still pending.
 
 ![Illustrated layout with fictional data; not a live screenshot](assets/preview.svg)
 
@@ -30,7 +30,7 @@
 3. Connect via QR (Telegram mobile → Settings → Devices → Link Desktop Device) or code.
 4. Scan, review the checkboxes and exclusions, then archive or clean.
 
-Portable Windows builds, when available, contain the executable plus its runtime files. Extract the entire directory; no installed Python is necessary. The executable is not Authenticode-signed.
+Portable Windows builds, when attached to the release after packaging checks, contain the executable plus its runtime files. Download the checksum and corresponding source materials from the same release. Extract the entire directory; no installed Python is necessary. The executable is not Authenticode-signed.
 
 Developers: `python -m pip install -r requirements.txt`, `python desktop.py`, `python -m unittest discover -s tests -v`.
 
