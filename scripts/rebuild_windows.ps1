@@ -17,8 +17,10 @@ if ($QtReplacementDir) {
   $site = (& $python -c "import sysconfig; print(sysconfig.get_path('platlib'))").Trim()
   $files = Get-ChildItem -LiteralPath $replacement -File -Recurse
   if (-not $files) { throw "Replacement directory is empty" }
+  $prefix = $replacement.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
   foreach ($file in $files) {
-    $relative = [IO.Path]::GetRelativePath($replacement,$file.FullName)
+    if (-not $file.FullName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw "Unexpected replacement path: $($file.FullName)" }
+    $relative = $file.FullName.Substring($prefix.Length)
     if ($relative -notmatch '^(PySide6|shiboken6)[\\/]') { throw "Unexpected replacement path: $relative" }
     $target = Join-Path $site $relative
     if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "No corresponding installed file: $relative" }
