@@ -125,3 +125,38 @@ class DesktopTests(unittest.TestCase):
             w.poll()
         self.assertIsNone(w.busy)
         self.assertTrue(w.scan_btn.isEnabled())
+
+    def test_already_absent_and_uncertain_not_retried_and_distinct_summary(self):
+        w=self.window
+        from unittest.mock import patch
+        w.job.prepare([w.rows["1"],w.rows["2"]],"delete")
+        first=w.job.take()
+        w.job.finish(first["id"],"already_absent","Already not a member")
+        second=w.job.take()
+        w.job.finish(second["id"],"uncertain","Still present")
+        w.busy="job"
+        with patch("desktop.QMessageBox.information"):
+            w.events.put(("job_done","report.csv"))
+            w.events.put(("done","Batch finished"))
+            w.poll()
+        self.assertIn("0 successful, 1 already absent, 0 failed, 1 uncertain",w.status.text())
+        self.assertNotIn("2",w.uncertain_ids()^set(["2"]))
+        w.fresh=True
+        with patch("desktop.QMessageBox.information") as info:
+            w.retry()
+            info.assert_called_once()
+
+    def test_transport_reconnect_lifecycle(self):
+        w=self.window
+        w.transport=True
+        w.events.put(("transport",False))
+        w.poll()
+        self.assertFalse(w.fresh)
+        self.assertTrue(w.scan_btn.isEnabled())
+        self.assertFalse(w.delete_btn.isEnabled())
+        w.events.put(("transport",True))
+        w.events.put(("rows",[dict(id=1,name="Demo bot",username="demo",cat="Bot",date="2025-01-01",reason="Bloquer puis supprimer",allowed=True,auto=True,archived=False)]))
+        w.poll()
+        self.assertTrue(w.transport)
+        self.assertTrue(w.fresh)
+        self.assertTrue(w.delete_btn.isEnabled())

@@ -1,45 +1,31 @@
 # Release candidate 2 packaging and redistribution gate
 
-This is a validation candidate, not yet a public binary release. The original
-application code remains MIT. The single-file build extracts native Qt DLLs to a
-temporary directory; users cannot rely on replacing adjacent DLLs as with RC1.
+This document describes the packaging, source compliance, and rebuild/recombination workflow for `telegramClean 2.0.0-rc.2` (Windows x64 standalone pre-release). The original application code remains MIT-licensed.
 
-Before publishing, audit the actual bundled-files manifest and exact frozen
-dependencies, obtain exact corresponding Qt/PySide/Shiboken sources (including
-build configuration and relevant third-party sources), verify upstream checksums,
-collect all applicable licenses and attribution, and ship the tagged application
-source and build scripts so recipients can rebuild against modified compatible
-libraries. Under LGPLv3 section 4(d)(0), provide the minimal corresponding
-source and corresponding application code in a form suitable for recombining
-or relinking with modified library versions, and installation information where
-applicable. Verify the rebuild/replacement procedure, including a modified Qt
-library, before binary publication. An alternative GPLv3 distribution of the
-combined work would require a separate compatibility assessment; do not change
-the MIT license of TIL's original code.
+Because the single-file executable bundles native Qt DLLs internally and unpacks them to a temporary directory at runtime, users cannot rely on replacing adjacent DLLs on disk as in an `--onedir` layout. Therefore, every binary release ships together with:
 
-The old RC1 publication workflow is historical; it must not be used to publish
-RC2. Do not reuse RC1 assets or change its tag. The RC2 public download must be
-the standalone EXE, plus SHA-256, source, build provenance and license/source
-materials. Native Qt captures must be reviewed visually before publication.
+1. The exact tagged application source and build/packaging scripts (`telegramClean.spec`, `requirements-lock-windows.txt`, `scripts/rebuild_windows.ps1`, `scripts/collect_release_materials.py`, `scripts/audit_bundle.py`).
+2. All 22 verified upstream corresponding source archives (`pyside-setup`, `qtbase`, `qtsvg`, `qtimageformats`, and every pinned Python package sdist including `colorama`), plus `source-manifest.json`.
+3. `legal-materials.zip` containing all collected license texts, Qt attribution files (`qt_attribution.json`), CPython 3.12.10 license, MIT license, `THIRD_PARTY_NOTICES.md`, and this rebuild guide (also embedded inside the EXE and exportable via **Licenses / sources**).
+4. `BUILD-PROVENANCE.txt` and `telegramClean-Windows-x64-SHA256.txt` linking the executable hash to the exact Git commit and CI run.
+
+The legacy RC1 publication workflow is obsolete and disabled. Do not reuse RC1 assets or modify the `v2.0.0-rc.1` tag. The executable is not Authenticode-signed (`unsigned`).
 
 ## Rebuild and replace Qt/PySide libraries (Windows x64)
 
-1. Obtain the source at the release tag and the exact dependency/source assets from the release.
-2. Install CPython 3.12.10 x64 on a development machine (only required to rebuild).
-3. Run `powershell -ExecutionPolicy Bypass -File scripts/rebuild_windows.ps1`.
-4. To use a compatible modified library, build the corresponding Qt/PySide sources
-   using their included build scripts and official Qt build documentation. Arrange
-   replacement files using their paths relative to Python site-packages, e.g.
-   `PySide6/Qt6Core.dll` or `shiboken6/shiboken6.abi3.dll`. Run the rebuild script
-   with `-QtReplacementDir C:\path\to\modified\libraries`. The script copies
-   replacements into the build environment and checks their hashes before bundling.
-   Keep ABI-compatible components together. If necessary, start with a new build venv.
-5. Launch the resulting `dist/telegramClean-Windows-x64.exe` on Windows; the source
-   and spec can also be changed freely. No signature or installation lock prevents
-   use of a rebuilt application. The end user does not need Python.
+1. Obtain the source at tag `v2.0.0-rc.2` and the matching release materials.
+2. Install CPython 3.12.10 x64 on a development machine (only required to rebuild; end users running `telegramClean-Windows-x64.exe` do not need Python).
+3. Run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/rebuild_windows.ps1
+   ```
+4. To recombine with ABI-compatible modified Qt/PySide/Shiboken libraries built from the corresponding sources, place the replacement files using paths relative to Python `site-packages` (for example `PySide6/Qt6Core.dll`, `PySide6/Qt6Svg.dll`, or `shiboken6/shiboken6.abi3.dll`) and run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/rebuild_windows.ps1 -QtReplacementDir C:\path\to\modified\libraries
+   ```
+   The rebuild script copies each replacement into `.release-venv`, verifies its SHA-256 hash before bundling, builds `dist/telegramClean-Windows-x64.exe`, and runs `scripts/audit_bundle.py`. Keep ABI-compatible components together (or start from a fresh `.release-venv`).
+5. Launch `dist/telegramClean-Windows-x64.exe` directly on Windows. No signature or installation lock restricts running a modified build.
 
-The complete license bundle is also embedded in the application and can be
-exported through Licenses / sources. The exact upstream source archives and their
-SHA-256 manifest must accompany any published binary. The app does not restrict
-reverse engineering for debugging modifications to LGPL libraries. The
-corresponding application code includes all build and packaging scripts.
+This recombination procedure is verified automatically in CI (`verify-lgpl-recombination` job in `.github/workflows/windows.yml`) by replacing `PySide6/Qt6Svg.dll` with a modified ABI-compatible binary, confirming the modified DLL hash inside the rebuilt EXE archive, and passing the isolated `--smoke-test` execution.
+
+The application does not restrict reverse engineering for debugging modifications to LGPL libraries.

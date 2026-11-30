@@ -72,3 +72,61 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.e.client.disconnect.side_effect=disconnect
         await self.e.shutdown()
         self.assertIsNone(self.e.client)
+
+    async def test_user_not_participant_confirmed_absent_reports_already_absent(self):
+        other=dict(self.row,id=100,name="Other bot")
+        chan=dict(id=-100123,name="Old channel",cat="Canal",allowed=True,peer="chan_peer")
+        self.e.client.get_entity.side_effect=[
+            SimpleNamespace(id=123,creator=False,broadcast=True),
+            SimpleNamespace(id=100,creator=False,bot=True),
+        ]
+        self.e.client.delete_dialog.side_effect=[
+            engine.errors.UserNotParticipantError(request=None),
+            None,
+        ]
+        self.e.client.get_dialogs.return_value=[]
+        self.job.prepare([chan,other],"delete")
+        with patch.object(engine,"REPORTS",Path(self.tmp.name)),patch.object(engine.asyncio,"sleep",new=AsyncMock()):
+            await self.e.run_job(self.job,{"-100123":chan,"100":other},42)
+        self.assertEqual(self.e.client.delete_dialog.await_count,2)
+        self.assertEqual(self.job.get("-100123")["status"],"already_absent")
+        self.assertNotEqual(self.job.get("-100123")["status"],"done")
+        self.assertIn(("removed","-100123","already_absent"),self.events)
+        self.assertEqual(self.job.get("100")["status"],"done")
+
+    async def test_user_not_participant_still_present_marks_uncertain_and_stops_batch(self):
+        other=dict(self.row,id=100,name="Other bot")
+        chan=dict(id=-100123,name="Left channel",cat="Canal",allowed=True,peer="chan_peer")
+        self.e.client.get_entity.return_value=SimpleNamespace(id=123,creator=False,broadcast=True)
+        self.e.client.delete_dialog.side_effect=engine.errors.UserNotParticipantError(request=None)
+        self.e.client.get_dialogs.return_value=[SimpleNamespace(id=-100123,entity=SimpleNamespace(id=123,left=True))]
+        self.job.prepare([chan,other],"delete")
+        with patch.object(engine,"REPORTS",Path(self.tmp.name)),patch.object(engine.asyncio,"sleep",new=AsyncMock()):
+            await self.e.run_job(self.job,{"-100123":chan,"100":other},42)
+        self.e.client.delete_dialog.assert_awaited_once()
+        item=self.job.get("-100123")
+        self.assertEqual(item["status"],"uncertain")
+        self.assertIn("still present",item["detail"])
+        self.assertNotIn(("removed","-100123","already_absent"),self.events)
+        self.assertEqual(self.job.get("100")["status"],"pending")
+
+    async def test_user_not_participant_check_failure_marks_uncertain(self):
+        chan=dict(id=-100123,name="Unknown channel",cat="Canal",allowed=True,peer="chan_peer")
+        self.e.client.get_entity.return_value=SimpleNamespace(id=123,creator=False,broadcast=True)
+        self.e.client.delete_dialog.side_effect=engine.errors.UserNotParticipantError(request=None)
+        self.e.client.get_dialogs.side_effect=ConnectionError("refresh failed")
+        self.job.prepare([chan],"delete")
+        with patch.object(engine,"REPORTS",Path(self.tmp.name)),patch.object(engine.asyncio,"sleep",new=AsyncMock()):
+            await self.e.run_job(self.job,{"-100123":chan},42)
+        item=self.job.get("-100123")
+        self.assertEqual(item["status"],"uncertain")
+        self.assertIn("read-only refresh failed",item["detail"])
+
+    async def test_bot_block_then_delete_failure_preserves_partial_result(self):
+        self.job.prepare([self.row],"delete")
+        self.e.client.delete_dialog.side_effect=ConnectionError("lost after block")
+        with patch.object(engine,"REPORTS",Path(self.tmp.name)),patch.object(engine.asyncio,"sleep",new=AsyncMock()):
+            await self.e.run_job(self.job,{"99":self.row},42)
+        item=self.job.get("99")
+        self.assertEqual(item["status"],"uncertain")
+        self.assertTrue(item["detail"].startswith("Bot blocked; "))

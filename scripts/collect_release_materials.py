@@ -8,6 +8,7 @@ import importlib.metadata as md
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -122,11 +123,20 @@ def main():
         sources.append(archive)
         count+=archive_notices(archive,dest/"source")
         require(count,"Missing license text: "+name)
+    pinned_names={re.sub(r"[-_.]+","-",p.split("==")[0]).lower() for p in pins}
+    installed={re.sub(r"[-_.]+","-",d.metadata["Name"]).lower():d.version for d in md.distributions() if d.metadata and d.metadata["Name"]}
+    unpinned=sorted(f"{k}=={v}" for k,v in installed.items() if k!="pip" and k not in pinned_names)
+    require(not unpinned,"Unpinned installed dependencies: "+", ".join(unpinned))
     require(any("lgpl" in p.name.lower() for p in LICENSES.rglob("*") if p.is_file()),"Missing LGPL")
     require(any("gpl" in p.name.lower() for p in LICENSES.rglob("*") if p.is_file()),"Missing GPL")
+    git_commit=""
+    proc=subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,capture_output=True,text=True)
+    if proc.returncode==0:
+        git_commit=proc.stdout.strip()
     manifest={
         "application":"telegramClean v2.0.0-rc.2",
         "source_release":RELEASE,
+        "git_commit":git_commit,
         "python":"3.12.10",
         "dependencies":pins,
         "source_archives":[{"name":p.name,"sha256":digest(p)} for p in sorted(sources)],

@@ -20,8 +20,10 @@ VERSION="2.0.0-rc.2"
 CATEGORIES={"Bot":"Bot","Groupe":"Group","Canal":"Channel","Compte supprimé":"Deleted account",
             "Compte inactif":"Inactive account","Notification":"Signup notice","À vérifier":"Review",
             "Protégé":"Protected","Autre":"Other"}
-STATUS_FR={"pending":"En attente","running":"En cours","done":"Réussi","failed":"Échec",
-           "skipped":"Ignoré","uncertain":"Incertain"}
+STATUS_EN={"pending":"Pending","running":"Running","done":"Done","already_absent":"Already absent",
+           "failed":"Failed","skipped":"Skipped","uncertain":"Uncertain"}
+STATUS_FR={"pending":"En attente","running":"En cours","done":"Réussi","already_absent":"Déjà absent",
+           "failed":"Échec","skipped":"Ignoré","uncertain":"Incertain"}
 REASONS={"Conversation conservée":"Conversation retained","Exception, propriétaire ou compte système":"Owner, system account or exception",
     "Compte marqué supprimé par Telegram":"Account marked deleted by Telegram","Bloquer puis supprimer":"Block and remove",
     "Dernière connexion : ":"Last seen: ","Statut inconnu / masqué":"Unknown / hidden status",
@@ -271,7 +273,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
             check.setFlags(Qt.ItemFlag.ItemIsSelectable|Qt.ItemFlag.ItemIsEnabled|(Qt.ItemFlag.ItemIsUserCheckable if can_toggle else Qt.ItemFlag.NoItemFlags))
             check.setCheckState(Qt.CheckState.Checked if k in self.selected else Qt.CheckState.Unchecked);self.table.setItem(i,0,check)
             cat=r.get("cat","Autre");shown=self.tr("Excluded","Exclue") if k in self.excluded else self.tr(CATEGORIES.get(cat,cat),cat)
-            vals=[r.get("name","")+(" @"+r["username"] if r.get("username") else ""),shown,self.reason(r.get("date","") or ""),self.tr("Yes","Oui") if r.get("archived") else "—",self.reason(r.get("reason","") or ""),STATUS_FR.get(qstate,qstate) if self.fr else qstate,k]
+            vals=[r.get("name","")+(" @"+r["username"] if r.get("username") else ""),shown,self.reason(r.get("date","") or ""),self.tr("Yes","Oui") if r.get("archived") else "—",self.reason(r.get("reason","") or ""),STATUS_FR.get(qstate,qstate) if self.fr else STATUS_EN.get(qstate,qstate),k]
             for j,v in enumerate(vals,1):
                 item=QTableWidgetItem(str(v));item.setFlags(Qt.ItemFlag.ItemIsSelectable|Qt.ItemFlag.ItemIsEnabled);self.table.setItem(i,j,item)
                 if j==6 and qstate:item.setToolTip(states[k].get("detail",""))
@@ -332,7 +334,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         c=Counter(r.get("cat") for r in self.rows.values());states=Counter(x["status"] for x in self.queue_states().values())
         self.stats.setText(f"{len(self.rows)} "+self.tr("dialogs","conversations")+f"  •  {len(self.selected)} "+self.tr("checked","cochées")+f"  •  {len(self.excluded)} "+self.tr("excluded","exclues")+"  |  "+"  ·  ".join(self.tr(CATEGORIES.get(k,k),k)+": "+str(v) for k,v in sorted(c.items())))
         if self.busy=="job" or states:
-            total=sum(states.values());processed=states["done"]+states["failed"]+states["skipped"]+states["uncertain"]
+            total=sum(states.values());processed=states["done"]+states["already_absent"]+states["failed"]+states["skipped"]+states["uncertain"]
             if self.busy=="job" or self.busy is None:self.progress.setRange(0,max(1,total));self.progress.setValue(processed)
     def confirm(self,en,fr):return QMessageBox.question(self,"telegramClean",self.tr(en,fr))==QMessageBox.StandardButton.Yes
     def alert(self,en,fr):QMessageBox.information(self,"telegramClean",self.tr(en,fr))
@@ -361,7 +363,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         unresolved=set()
         for item in [x for h in data.get("history",[]) for x in h.get("items",[])]+data.get("queue",[]):
             if item["status"]=="uncertain":unresolved.add(item["id"])
-            elif item["status"]=="done":unresolved.discard(item["id"])
+            elif item["status"] in ("done","already_absent"):unresolved.discard(item["id"])
         return unresolved
     def pause(self):self.job.pause(True);self.status_text(self.tr("Paused after current request.","Pause après la requête en cours."));self.controls()
     def resume(self):self.job.pause(False);self.controls()
@@ -447,7 +449,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                         previously=set(self.rows);self.rows={str(r["id"]):r for r in a[0]};self.fresh=True
                         states=self.queue_states()
                         uncertain=self.uncertain_ids()
-                        self.selected={k for k in self.rows if self.eligible(k) and states.get(k,{}).get("status") not in ("uncertain","done") and k not in uncertain and (k in self.selected or (k not in previously and self.rows[k]["auto"]))}
+                        self.selected={k for k in self.rows if self.eligible(k) and states.get(k,{}).get("status") not in ("uncertain","done","already_absent") and k not in uncertain and (k in self.selected or (k not in previously and self.rows[k]["auto"]))}
                         self.persist_review();self.refresh()
                 elif kind=="job_changed":self.refresh()
                 elif kind=="removed":
@@ -459,7 +461,7 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                 elif kind=="item_error":self.notify(self.tr("Operation failed: ","Échec : ")+a[1],True,True)
                 elif kind=="job_done":
                     c=Counter(x["status"] for x in self.job.snapshot())
-                    msg=self.tr(f"Finished: {c['done']} successful, {c['failed']} failed, {c['uncertain']} uncertain, {c['skipped']} skipped, {c['pending']} pending.",f"Terminé : {c['done']} réussites, {c['failed']} échecs, {c['uncertain']} incertaines, {c['skipped']} ignorées, {c['pending']} en attente.")
+                    msg=self.tr(f"Finished: {c['done']} successful, {c['already_absent']} already absent, {c['failed']} failed, {c['uncertain']} uncertain, {c['skipped']} skipped, {c['pending']} pending.",f"Terminé : {c['done']} réussites, {c['already_absent']} déjà absentes, {c['failed']} échecs, {c['uncertain']} incertaines, {c['skipped']} ignorées, {c['pending']} en attente.")
                     self.notify(msg,bool(c["failed"] or c["uncertain"]));self.status_text(msg);self.fresh=False
                     if self.notify_end.isChecked() and not self.close_requested:QMessageBox.information(self,"telegramClean",msg+"\n"+a[0])
                 elif kind in ("done","error"):

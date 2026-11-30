@@ -1,110 +1,94 @@
-name: Publish verified release assets
+name: Publish verified RC2 release
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/publish-assets.yml'
-      - 'scripts/package_release.py'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Immutable release tag to publish (e.g. v2.0.0-rc.2)'
+        required: true
+        type: string
+      validation_run_id:
+        description: 'Green Windows single-file validation run ID on main'
+        required: true
+        type: string
+      expected_exe_sha256:
+        description: 'Expected SHA-256 of telegramClean-Windows-x64.exe from the validation run'
+        required: true
+        type: string
 permissions:
   contents: write
   actions: read
 concurrency:
-  group: release-v2.0.0-rc.1
+  group: publish-release-${{ inputs.tag }}
   cancel-in-progress: false
 jobs:
-  release-documentation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: synthetic-interface-screenshots
-          run-id: 46112582910
-          github-token: ${{ github.token }}
-          path: release-preview
-      - name: Publish screenshots and refresh release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-list -n1 v2.0.0-rc.1)" = "0333fe3cf4cc1fb7261bd8bd3feb80ac89c11bef"
-          git archive --format=zip --prefix=telegramClean-2.0.0-rc.1/ -o telegramClean-2.0.0-rc.1-source.zip v2.0.0-rc.1
-          test -s release-preview/demo-dark.png
-          test -s release-preview/demo-light.png
-          for file in telegramClean-2.0.0-rc.1-source.zip release-preview/demo-dark.png release-preview/demo-light.png; do
-            if ! gh release view v2.0.0-rc.1 --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$file")"; then
-              gh release upload v2.0.0-rc.1 "$file"
-            fi
-          done
-          cat > release-notes.md <<'EOF'
-          # telegramClean 2.0.0-rc.1
-          Free and open-source Telegram bulk cleaner, built by Tout Informatique Lazaret (TIL), Niger.
-
-          **Release candidate — not a stable release.** The Windows CI completed successfully: 13 offline tests passed, including UI and queue tests, and PyInstaller built a portable Windows x64 candidate. Live Telegram operations with this new version have not yet been validated. The executable is not Authenticode-signed.
-
-          ## Highlights
-          - Native Qt desktop UI, English by default, French and light/dark themes.
-          - QR login, independent scan/refresh, persistent exclusions and checkboxes.
-          - Queue pause/resume, skip pending tasks, retry after refresh, archive alternative, operation history, optional notifications.
-          - Local-only review state and optional Windows Credential Manager storage.
-
-          ## Downloads
-          - **Source ZIP:** extract and run Lancer.bat with Python 3.10+.
-          - **Windows portable ZIP:** when attached, extract the entire directory and run telegramClean.exe; no installed Python required. Keep the adjacent runtime and licenses. Verify SHA-256 before use.
-          - **Demo screenshots:** fictional data; no personal Telegram data.
-          - **Third-party corresponding source archives:** supplied alongside the portable build, where applicable.
-
-          [Windows CI and owner test artifact](https://github.com/mohamedoumarougarba-til227/telegramClean/actions/runs/46112582910).
-
-          The original application source is MIT-licensed. Qt/PySide and other dependencies keep their respective licenses. The portable asset is gated on packaging checks and corresponding source publication. Deletion is irreversible; start with a small reviewed selection. Never share sessions or credentials.
-          EOF
-          gh release edit v2.0.0-rc.1 --prerelease --notes-file release-notes.md
-  portable-package:
-    needs: release-documentation
+  publish-rc2:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12.10'
-      - uses: actions/download-artifact@v4
-        with:
-          name: Windows-candidate-not-for-redistribution
-          run-id: 46112582910
-          github-token: ${{ github.token }}
-          path: verified-build
-      - name: Verify exact tag, collect notices and corresponding sources
+      - name: Enforce anti-overwrite and provenance gates
         shell: pwsh
-        run: |
-          if ((git rev-list -n1 v2.0.0-rc.1).Trim() -ne '0333fe3cf4cc1fb7261bd8bd3feb80ac89c11bef') { throw 'Unexpected tag revision' }
-          python scripts/package_release.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Publish sources first, then portable executable package
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          upload_once() {
-            local file="$1"
-            if gh release view v2.0.0-rc.1 --json assets --jq '.assets[].name' | grep -Fxq "$(basename "$file")"; then
-              echo "Asset already exists; verify that it is identical before proceeding"
-              mkdir -p existing
-              gh release download v2.0.0-rc.1 --pattern "$(basename "$file")" --dir existing --clobber
-              cmp "$file" "existing/$(basename "$file")"
-            else
-              gh release upload v2.0.0-rc.1 "$file"
-            fi
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ inputs.tag }}'.Trim()
+          $runId = '${{ inputs.validation_run_id }}'.Trim()
+          $expectedSha = '${{ inputs.expected_exe_sha256 }}'.Trim().ToLower()
+          if ($tag -eq 'v2.0.0-rc.1' -or $tag -notmatch '^v2\.0\.0-rc\.[2-9]\d*$') {
+            throw "Refusing unsupported or protected tag: $tag"
           }
-          for file in release-out/*-src-*.tar.xz; do upload_once "$file"; done
-          upload_once release-out/THIRD-PARTY-SOURCES.txt
-          upload_once release-out/telegramClean-Windows-x64-SHA256.txt
-          upload_once release-out/telegramClean-2.0.0-rc.1-Windows-x64.zip
+          if ($expectedSha -notmatch '^[0-9a-f]{64}$') {
+            throw "Invalid SHA-256 format"
+          }
+          $tagCommit = (git rev-list -n1 $tag).Trim()
+          if (-not $tagCommit) { throw "Tag does not exist: $tag" }
+          $runJson = gh api "repos/${{ github.repository }}/actions/runs/$runId" | ConvertFrom-Json
+          if ($runJson.conclusion -ne 'success' -or $runJson.head_branch -ne 'main') {
+            throw "Run $runId must be a successful run on main"
+          }
+          if ($runJson.head_sha -ne $tagCommit) {
+            throw "Tag commit $tagCommit does not match run head_sha $($runJson.head_sha)"
+          }
+          $existing = gh release view $tag --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $rel = $existing | ConvertFrom-Json
+            if (-not $rel.isDraft) { throw "Release $tag is already published; refusing overwrite" }
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-single-file-candidate-not-for-redistribution
+          run-id: ${{ inputs.validation_run_id }}
+          github-token: ${{ github.token }}
+          path: release-exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: corresponding-source-and-legal-materials
+          run-id: ${{ inputs.validation_run_id }}
+          github-token: ${{ github.token }}
+          path: release-legal
+      - name: Verify EXE hash and create draft prerelease with sources first
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ inputs.tag }}'.Trim()
+          $expectedSha = '${{ inputs.expected_exe_sha256 }}'.Trim().ToLower()
+          $exe = Get-Item 'release-exe/telegramClean-Windows-x64.exe'
+          $actualSha = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($actualSha -ne $expectedSha) { throw "EXE SHA256 mismatch: $actualSha != $expectedSha" }
+          "$actualSha  telegramClean-Windows-x64.exe" | Set-Content -Encoding ascii 'telegramClean-Windows-x64-SHA256.txt'
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --draft --prerelease --title "telegramClean 2.0.0-rc.2 — Standalone Windows x64" --notes "Draft prerelease for $tag (CI run ${{ inputs.validation_run_id }})."
+          }
+          $assets = Get-ChildItem 'release-legal/sources/*' -File | Select-Object -ExpandProperty FullName
+          $assets += (Resolve-Path 'release-legal/source-manifest.json').Path
+          $assets += (Resolve-Path 'release-legal/legal-materials.zip').Path
+          $assets += (Resolve-Path 'telegramClean-Windows-x64-SHA256.txt').Path
+          $assets += $exe.FullName
+          gh release upload $tag @assets --clobber
+          Write-Host "Uploaded verified assets to draft release $tag. Review and publish manually."

@@ -1,4 +1,4 @@
-import asyncio, calendar, csv, os, queue, threading, time
+import asyncio, calendar, csv, inspect, os, queue, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 from telethon import TelegramClient, types, functions, errors
@@ -76,7 +76,9 @@ class Engine:
             task.cancel()
             await asyncio.wait({task},timeout=3)
         if self.client is not None:
-            await asyncio.wait_for(self.client.disconnect(),timeout=4)
+            res=self.client.disconnect()
+            if inspect.isawaitable(res):
+                await asyncio.wait_for(res,timeout=4)
             self.client=None
 
     def request_shutdown(self):
@@ -236,6 +238,14 @@ class Engine:
         self.post("account",None,"Disconnected")
         self.post("done","Disconnected")
 
+    async def dialog_present(self,ident):
+        dialogs=await self.api_call(lambda:self.client.get_dialogs(limit=None,ignore_migrated=True))
+        target=str(ident)
+        for d in dialogs:
+            if str(getattr(d,"id",None))==target:
+                return True,bool(getattr(getattr(d,"entity",None),"left",False))
+        return False,True
+
     async def run_job(self,job,rows,account):
         await self.ensure_account(account)
         report=REPORTS/("job_"+datetime.now().strftime("%Y%m%d_%H%M%S_%f")+".csv")
@@ -298,6 +308,31 @@ class Engine:
                     except asyncio.CancelledError:
                         job.finish(ident,"uncertain" if mutation_started else "pending","Interrupted; verify Telegram before retrying." if mutation_started else "Stopped before mutation")
                         raise
+                    except errors.UserNotParticipantError as exc:
+                        prefix="Bot blocked; " if blocked else ""
+                        if item["action"]!="delete":
+                            detail=prefix+type(exc).__name__+": "+str(exc)
+                            job.finish(ident,"failed",detail)
+                            self.post("item_error",ident,detail)
+                        else:
+                            try:
+                                present,left=await self.dialog_present(ident)
+                            except asyncio.CancelledError:
+                                job.finish(ident,"uncertain",prefix+"Not a member (UserNotParticipantError); read-only verification interrupted — verify in Telegram.")
+                                raise
+                            except Exception as check_exc:
+                                detail=prefix+f"Not a member (UserNotParticipantError); read-only refresh failed ({type(check_exc).__name__}: {check_exc}) — verify in Telegram."
+                                job.finish(ident,"uncertain",detail)
+                                self.post("item_error",ident,detail)
+                            else:
+                                if not present:
+                                    detail=prefix+"Already not a member; dialog confirmed absent after read-only refresh."
+                                    job.finish(ident,"already_absent",detail)
+                                    self.post("removed",ident,"already_absent")
+                                else:
+                                    detail=prefix+("Already not a member (left), but dialog is still present — verify in Telegram; not retried automatically." if left else "Telegram reported not a member (UserNotParticipantError), but dialog is still present — verify in Telegram; not retried automatically.")
+                                    job.finish(ident,"uncertain",detail)
+                                    self.post("item_error",ident,detail)
                     except Exception as exc:
                         detail=("Bot blocked; " if blocked else "")+type(exc).__name__+": "+str(exc)
                         uncertain=mutation_started and (blocked or not isinstance(exc,errors.RPCError) or isinstance(exc,errors.ServerError))

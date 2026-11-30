@@ -1,13 +1,26 @@
-telegramClean 2.0.0-rc.1 — TIL
-Version candidate, non encore validée sur un compte réel.
-Fermez les anciennes versions. Lancez Lancer.bat (Python 3.10+).
-Anglais par défaut ; choisissez Français et Clair/Sombre.
-Connectez-vous, puis analysez. Les données locales sont en lecture seule avant analyse fraîche.
-Ctrl/Maj sélectionnent les lignes ; les boutons de coche modifient la sélection persistante.
-Exclusions : sélectionnez les lignes puis Exclure, ou ouvrez la liste des exclusions.
-Vérifiez la simulation avant de supprimer ou archiver.
-Pause/arrêt après la requête en cours ; seules les tâches en attente peuvent être décochées.
-Après arrêt ou erreur, actualisez avant Réessayer / restaurer.
-Vérifiez dans Telegram toute tâche incertaine. Aucune suppression automatique au redémarrage.
-Session, rapports et revue restent dans %LOCALAPPDATA%\TIL-TelegramCleaner.
-Ne partagez jamais ces fichiers ou vos identifiants.
+telegramClean 2.0.0-rc.2 — TIL (Tout Informatique Lazaret)
+Version candidate (préversion) : recette automatisée validée sous Windows ; validation interactive sur compte Telegram réel sous la responsabilité du propriétaire.
+
+1. Exécutable autonome Windows x64 :
+   - Lancez directement telegramClean-Windows-x64.exe depuis n'importe quel dossier.
+   - Aucun dossier _internal, Python ou fichier .bat n'est requis.
+   - L'exécutable n'est pas signé (Authenticode) : vérifiez son SHA-256 avec Get-FileHash avant d'autoriser Windows SmartScreen.
+   - Depuis les sources uniquement : exécutez Lancer.bat avec Python 3.10+ (3.12.10 recommandé).
+
+2. Utilisation sécurisée :
+   - Fermez toute ancienne version avant d'ouvrir la nouvelle.
+   - Anglais par défaut ; choisissez Français et Clair/Sombre dans l'en-tête.
+   - Connectez-vous (QR code ou code + 2FA), puis cliquez sur « Analyser / actualiser ».
+   - Les données locales mises en cache sont en lecture seule avant une analyse fraîche.
+   - Ctrl/Maj sélectionnent les lignes ; les boutons de coche modifient la sélection persistante.
+   - Exclusions : sélectionnez les lignes puis Exclure, ou ouvrez la liste des exclusions.
+   - Vérifiez l'export de simulation avant toute suppression ou archivage.
+   - Pause/arrêt après la requête en cours ; seules les tâches en attente peuvent être décochées.
+   - Si Telegram signale UserNotParticipantError, l'application vérifie en lecture seule : les dialogues absents sont marqués « Déjà absent » (jamais comptés comme supprimés), et les dialogues encore présents passent en « Incertain » sans boucle ni réessai automatique.
+   - Après arrêt ou erreur, actualisez avant « Réessayer / restaurer ».
+   - Vérifiez dans Telegram toute tâche incertaine. Aucune suppression automatique au redémarrage.
+
+3. Données locales et licences :
+   - Session, rapports CSV et état local restent exclusivement dans %LOCALAPPDATA%\TIL-TelegramCleaner.
+   - Ne partagez jamais ces fichiers, codes QR, mots de passe ou identifiants API.
+   - Le code original de TIL est sous licence MIT. Les licences tierces (Qt/PySide6 LGPLv3, etc.) et les scripts de reconstruction sont exportables via « Licences / sources » dans l'application et publiés sur GitHub Releases.

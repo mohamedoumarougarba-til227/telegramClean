@@ -83,3 +83,79 @@ jobs:
         with:
           name: synthetic-interface-screenshots
           path: demo-screenshots/
+  verify-lgpl-recombination:
+    needs: test-build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Isolate test data
+        shell: pwsh
+        run: |
+          "LOCALAPPDATA=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Prepare ABI-compatible modified Qt library and run rebuild_windows.ps1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          py -3.12 -m venv .release-venv
+          .release-venv/Scripts/python.exe -m pip install -r requirements-lock-windows.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stockDll = '.release-venv/Lib/site-packages/PySide6/Qt6Svg.dll'
+          $modDir = Join-Path $env:RUNNER_TEMP 'qt-replacement'
+          $modDll = Join-Path $modDir 'PySide6/Qt6Svg.dll'
+          New-Item -ItemType Directory -Path (Split-Path $modDll) -Force | Out-Null
+          Copy-Item $stockDll $modDll -Force
+          $marker = [System.Text.Encoding]::ASCII.GetBytes("`0TIL-LGPL-RECOMBINATION-VERIFIED")
+          $fs = [System.IO.File]::Open($modDll, [System.IO.FileMode]::Append)
+          try { $fs.Write($marker, 0, $marker.Length) } finally { $fs.Close() }
+          $stockSha = (Get-FileHash $stockDll -Algorithm SHA256).Hash.ToLower()
+          $modSha = (Get-FileHash $modDll -Algorithm SHA256).Hash.ToLower()
+          if ($stockSha -eq $modSha) { throw 'Modified DLL hash did not change' }
+          Write-Host "Stock Qt6Svg.dll SHA256: $stockSha"
+          Write-Host "Modified Qt6Svg.dll SHA256: $modSha"
+          powershell -ExecutionPolicy Bypass -File scripts/rebuild_windows.ps1 -QtReplacementDir $modDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .release-venv/Scripts/python.exe -c @"
+          import hashlib, json, zipfile
+          from pathlib import Path
+          from PyInstaller.archive.readers import CArchiveReader
+          exe = Path('dist/telegramClean-Windows-x64.exe')
+          reader = CArchiveReader(str(exe))
+          toc = {name.replace('\\\\', '/'): name for name in reader.toc}
+          key = next((v for k, v in toc.items() if k.lower() == 'pyside6/qt6svg.dll'), None)
+          assert key, 'PySide6/Qt6Svg.dll missing from rebuilt EXE'
+          embedded = hashlib.sha256(reader.extract(key)).hexdigest().lower()
+          assert embedded == '$modSha', f'Expected modified DLL {embedded} == $modSha'
+          assert embedded != '$stockSha', 'Embedded DLL still matches stock'
+          legal_key = next((v for k, v in toc.items() if k.lower() == 'legal-materials.zip'), None)
+          assert legal_key, 'legal-materials.zip missing from EXE'
+          lm = Path('$env:RUNNER_TEMP') / 'extracted-legal.zip'
+          lm.write_bytes(reader.extract(legal_key))
+          with zipfile.ZipFile(lm) as z:
+              names = [n.lower() for n in z.namelist()]
+              assert any('lgpl' in n for n in names), 'Missing LGPL in embedded legal-materials.zip'
+              assert any('gpl' in n for n in names), 'Missing GPL in embedded legal-materials.zip'
+              assert 'telegramclean-mit.txt' in names, 'Missing MIT license'
+              assert 'cpython-3.12.10-license.txt' in names, 'Missing CPython license'
+              assert any(n.startswith('colorama-0.4.6/') for n in names), 'Missing colorama notices'
+              manifest = json.loads(z.read('source-manifest.json').decode('utf-8'))
+              assert any(a['name'].startswith('colorama-') for a in manifest['source_archives']), 'Missing colorama source in manifest'
+          print('Verified modified Qt6Svg.dll and embedded legal-materials.zip in rebuilt EXE:', embedded)
+          "@
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $isolated = Join-Path $env:RUNNER_TEMP 'rebuilt-exe-only'
+          New-Item -ItemType Directory -Path $isolated -Force | Out-Null
+          Copy-Item dist/telegramClean-Windows-x64.exe $isolated -Force
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $p = Start-Process -FilePath (Join-Path $isolated 'telegramClean-Windows-x64.exe') -ArgumentList '--smoke-test' -WorkingDirectory $isolated -PassThru
+            if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force; throw 'Rebuilt EXE smoke test timed out' }
+            if ($p.ExitCode -ne 0) { throw "Rebuilt EXE smoke test exit $($p.ExitCode)" }
+          } finally { $env:PATH = $oldPath }
+          Write-Host 'Rebuilt EXE smoke test with modified Qt6Svg.dll passed.'
