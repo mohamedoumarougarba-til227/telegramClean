@@ -429,7 +429,8 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
                     if not self.engine.stop.is_set():
                         previously=set(self.rows);self.rows={str(r["id"]):r for r in a[0]};self.fresh=True
                         states=self.queue_states()
-                        self.selected={k for k in self.rows if self.eligible(k) and states.get(k,{}).get("status") not in ("uncertain","done") and k not in self.uncertain_ids() and (k in self.selected or (k not in previously and self.rows[k]["auto"]))}
+                        uncertain=self.uncertain_ids()
+                        self.selected={k for k in self.rows if self.eligible(k) and states.get(k,{}).get("status") not in ("uncertain","done") and k not in uncertain and (k in self.selected or (k not in previously and self.rows[k]["auto"]))}
                         self.persist_review();self.refresh()
                 elif kind=="job_changed":self.refresh()
                 elif kind=="removed":
@@ -486,7 +487,10 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
             self.close_requested=False;self.controls()
             QMessageBox.warning(self,"telegramClean",str(exc))
             return
-        self.shutdown_future=self.engine.request_shutdown()
+        try:
+            self.shutdown_future=self.engine.request_shutdown()
+        except RuntimeError:
+            self.allow_close=True;self.close();return
         self.shutdown_ticks=0
         self.check_shutdown()
 
@@ -506,6 +510,24 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         self.close()
 
 def main():
+    smoke="--smoke-test" in sys.argv
+    if smoke:
+        import tempfile
+        from PySide6.QtGui import QFont
+        # An explicit test-only store, no authenticated session or production actions.
+        with tempfile.TemporaryDirectory(prefix="telegramclean-smoke-") as directory:
+            app=QApplication([sys.argv[0]])
+            app.setStyle("Fusion");app.setFont(QFont("Segoe UI",10))
+            window=Window(Store(Path(directory)/"review.json"))
+            window.show()
+            def verify():
+                if not window.isVisible() or window.grab().isNull():
+                    app.exit(2);return
+                window.close_requested=True;window.close()
+            QTimer.singleShot(1200,verify)
+            QTimer.singleShot(20000,lambda:app.exit(3))
+            result=app.exec()
+            return result if result else (0 if window.allow_close else 4)
     app=QApplication(sys.argv);app.setStyle("Fusion");app.setApplicationName("telegramClean");app.setWindowIcon(icon())
     lock=QLockFile(str(ROOT/"modern.lock"));lock.setStaleLockTime(0)
     if not lock.tryLock(100):

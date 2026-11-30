@@ -1,0 +1,23 @@
+# Release candidate 2 packaging and redistribution gate
+
+This is a validation candidate, not yet a public binary release. The original
+application code remains MIT. The single-file build extracts native Qt DLLs to a
+temporary directory; users cannot rely on replacing adjacent DLLs as with RC1.
+
+Before publishing, audit the actual bundled-files manifest and exact frozen
+dependencies, obtain exact corresponding Qt/PySide/Shiboken sources (including
+build configuration and relevant third-party sources), verify upstream checksums,
+collect all applicable licenses and attribution, and ship the tagged application
+source and build scripts so recipients can rebuild against modified compatible
+libraries. Under LGPLv3 section 4(d)(0), provide the minimal corresponding
+source and corresponding application code in a form suitable for recombining
+or relinking with modified library versions, and installation information where
+applicable. Verify the rebuild/replacement procedure, including a modified Qt
+library, before binary publication. An alternative GPLv3 distribution of the
+combined work would require a separate compatibility assessment; do not change
+the MIT license of TIL's original code.
+
+The old RC1 publication workflow is historical; it must not be used to publish
+RC2. Do not reuse RC1 assets or change its tag. The RC2 public download must be
+the standalone EXE, plus SHA-256, source, build provenance and license/source
+materials. Native Qt captures must be reviewed visually before publication.

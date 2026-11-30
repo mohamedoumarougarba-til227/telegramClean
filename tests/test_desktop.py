@@ -5,6 +5,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 
 from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QFont,QFontDatabase
+from PySide6.QtTest import QTest
 from desktop import Window
 from state import Store,Job
 
@@ -65,10 +67,37 @@ class DesktopTests(unittest.TestCase):
         target=os.environ.get("DEMO_SCREENSHOTS")
         if target:
             p=Path(target);p.mkdir(parents=True,exist_ok=True)
-            w.account_label.setText("DEMO / NO CONNECTION")
-            w.show();self.app.processEvents()
-            self.assertTrue(w.grab().save(str(p/"demo-dark.png")))
-            w.theme.setCurrentIndex(0);w.language.setCurrentIndex(0)
-            w.account_label.setText("DEMO / NO CONNECTION")
+            self.assertIn("Segoe UI",QFontDatabase.families())
+            self.app.setFont(QFont("Segoe UI",10))
+            w.show();w.mark({"1","2"},True);QTest.qWait(250)
+            w.account_label.setText("DEMO / DONNÉES FICTIVES")
             self.app.processEvents()
+            self.assertTrue(w.grab().save(str(p/"demo-fr.png")))
+            w.language.setCurrentIndex(0);QTest.qWait(200)
+            w.account_label.setText("DEMO / FICTIONAL DATA")
+            self.assertTrue(w.grab().save(str(p/"demo-dark.png")))
+            w.theme.setCurrentIndex(0);QTest.qWait(200)
+            w.account_label.setText("DEMO / FICTIONAL DATA")
             self.assertTrue(w.grab().save(str(p/"demo-light.png")))
+            w.search.setText("Demo");QTest.qWait(100)
+            w.account_label.setText("DEMO / FICTIONAL DATA")
+            self.assertTrue(w.grab().save(str(p/"demo-search.png")))
+
+    def test_transport_loss_reenables_scan_without_mutations(self):
+        w=self.window
+        w.transport=True
+        w.events.put(("transport",False))
+        w.poll()
+        self.assertFalse(w.fresh)
+        self.assertTrue(w.scan_btn.isEnabled())
+        self.assertFalse(w.delete_btn.isEnabled())
+
+    def test_error_clears_busy(self):
+        w=self.window
+        from unittest.mock import patch
+        w.busy="scan"
+        with patch("desktop.QMessageBox.warning"):
+            w.events.put(("error","simulated transport failure"))
+            w.poll()
+        self.assertIsNone(w.busy)
+        self.assertTrue(w.scan_btn.isEnabled())
