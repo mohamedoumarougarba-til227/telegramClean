@@ -120,33 +120,37 @@ jobs:
           Write-Host "Modified Qt6Svg.dll SHA256: $modSha"
           powershell -ExecutionPolicy Bypass -File scripts/rebuild_windows.ps1 -QtReplacementDir $modDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .release-venv/Scripts/python.exe -c @"
-          import hashlib, json, zipfile
+          $env:RECOMBINE_MOD_SHA = $modSha
+          $env:RECOMBINE_STOCK_SHA = $stockSha
+          @'
+          import hashlib, json, os, zipfile
           from pathlib import Path
           from PyInstaller.archive.readers import CArchiveReader
-          exe = Path('dist/telegramClean-Windows-x64.exe')
+          exe = Path("dist/telegramClean-Windows-x64.exe")
           reader = CArchiveReader(str(exe))
-          toc = {name.replace('\\\\', '/'): name for name in reader.toc}
-          key = next((v for k, v in toc.items() if k.lower() == 'pyside6/qt6svg.dll'), None)
-          assert key, 'PySide6/Qt6Svg.dll missing from rebuilt EXE'
+          toc = {name.replace("\\", "/").lower(): name for name in reader.toc}
+          key = toc.get("pyside6/qt6svg.dll")
+          assert key, f"PySide6/Qt6Svg.dll missing from rebuilt EXE: {sorted(toc)[:20]}"
           embedded = hashlib.sha256(reader.extract(key)).hexdigest().lower()
-          assert embedded == '$modSha', f'Expected modified DLL {embedded} == $modSha'
-          assert embedded != '$stockSha', 'Embedded DLL still matches stock'
-          legal_key = next((v for k, v in toc.items() if k.lower() == 'legal-materials.zip'), None)
-          assert legal_key, 'legal-materials.zip missing from EXE'
-          lm = Path('$env:RUNNER_TEMP') / 'extracted-legal.zip'
+          mod_sha = os.environ["RECOMBINE_MOD_SHA"].lower()
+          stock_sha = os.environ["RECOMBINE_STOCK_SHA"].lower()
+          assert embedded == mod_sha, f"Expected modified DLL {embedded} == {mod_sha}"
+          assert embedded != stock_sha, "Embedded DLL still matches stock"
+          legal_key = toc.get("legal-materials.zip")
+          assert legal_key, "legal-materials.zip missing from EXE"
+          lm = Path(os.environ["RUNNER_TEMP"]) / "extracted-legal.zip"
           lm.write_bytes(reader.extract(legal_key))
           with zipfile.ZipFile(lm) as z:
               names = [n.lower() for n in z.namelist()]
-              assert any('lgpl' in n for n in names), 'Missing LGPL in embedded legal-materials.zip'
-              assert any('gpl' in n for n in names), 'Missing GPL in embedded legal-materials.zip'
-              assert 'telegramclean-mit.txt' in names, 'Missing MIT license'
-              assert 'cpython-3.12.10-license.txt' in names, 'Missing CPython license'
-              assert any(n.startswith('colorama-0.4.6/') for n in names), 'Missing colorama notices'
-              manifest = json.loads(z.read('source-manifest.json').decode('utf-8'))
-              assert any(a['name'].startswith('colorama-') for a in manifest['source_archives']), 'Missing colorama source in manifest'
-          print('Verified modified Qt6Svg.dll and embedded legal-materials.zip in rebuilt EXE:', embedded)
-          "@
+              assert any("lgpl" in n for n in names), "Missing LGPL in embedded legal-materials.zip"
+              assert any("gpl" in n for n in names), "Missing GPL in embedded legal-materials.zip"
+              assert "telegramclean-mit.txt" in names, "Missing MIT license"
+              assert "cpython-3.12.10-license.txt" in names, "Missing CPython license"
+              assert any(n.startswith("colorama-0.4.6/") for n in names), "Missing colorama notices"
+              manifest = json.loads(z.read("source-manifest.json").decode("utf-8"))
+              assert any(a["name"].startswith("colorama-") for a in manifest["source_archives"]), "Missing colorama source in manifest"
+          print("Verified modified Qt6Svg.dll and embedded legal-materials.zip in rebuilt EXE:", embedded)
+          '@ | .release-venv/Scripts/python.exe -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $isolated = Join-Path $env:RUNNER_TEMP 'rebuilt-exe-only'
           New-Item -ItemType Directory -Path $isolated -Force | Out-Null
