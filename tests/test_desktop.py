@@ -154,9 +154,12 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(w.fresh)
         self.assertTrue(w.scan_btn.isEnabled())
         self.assertFalse(w.delete_btn.isEnabled())
+        w.busy="scan"
         w.events.put(("transport",True))
         w.events.put(("rows",[dict(id=1,name="Demo bot",username="demo",cat="Bot",date="2025-01-01",reason="Bloquer puis supprimer",allowed=True,auto=True,archived=False)]))
+        w.events.put(("done","1 conversations analysées"))
         w.poll()
         self.assertTrue(w.transport)
         self.assertTrue(w.fresh)
+        self.assertIsNone(w.busy)
         self.assertTrue(w.delete_btn.isEnabled())
