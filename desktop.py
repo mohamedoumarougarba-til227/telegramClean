@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor,QIcon,QPixmap,QPainter,QDesktopServices
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,
     QLabel,QPushButton,QLineEdit,QComboBox,QCheckBox,QSpinBox,QTableWidget,QTableWidgetItem,
     QAbstractItemView,QHeaderView,QMessageBox,QInputDialog,QDialog,QPlainTextEdit,QProgressBar,
-    QSystemTrayIcon,QStyle,QFrame)
+    QSystemTrayIcon,QStyle,QFrame,QFileDialog)
 from engine import Engine,ROOT,REPORTS,csv_safe
 from state import Store,Job
 import qrcode
@@ -131,8 +131,14 @@ class Window(QMainWindow):
         self.export_btn=self.button("Export plan","Exporter simulation",self.export)
         self.history_btn=self.button("History","Historique",self.history)
         self.reports_btn=self.button("Reports","Rapports",lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(ROOT))))
-        for b in (self.delete_btn,self.archive_btn,self.pause_btn,self.resume_btn,self.stop_btn,self.retry_btn,self.export_btn,self.history_btn,self.reports_btn):action.addWidget(b)
-        layout.addLayout(action);self.progress=QProgressBar();self.progress.setRange(0,1);self.progress.setValue(0);layout.addWidget(self.progress)
+        for b in (self.delete_btn,self.archive_btn,self.pause_btn,self.resume_btn,self.stop_btn):action.addWidget(b)
+        action.addStretch()
+        layout.addLayout(action)
+        tools=QHBoxLayout()
+        self.licenses_btn=self.button("Licenses / sources","Licences / sources",self.show_licenses)
+        for b in (self.retry_btn,self.export_btn,self.history_btn,self.reports_btn,self.licenses_btn):tools.addWidget(b)
+        tools.addStretch();layout.addLayout(tools)
+        self.progress=QProgressBar();self.progress.setRange(0,1);self.progress.setValue(0);layout.addWidget(self.progress)
         self.status=QLabel();self.status.setTextFormat(Qt.TextFormat.PlainText);self.status.setWordWrap(True);layout.addWidget(self.status)
     def load_settings(self):
         self.language.setCurrentIndex(1 if self.fr else 0);self.theme.setCurrentIndex(1 if self.settings.get("theme")=="dark" else 0)
@@ -165,7 +171,7 @@ class Window(QMainWindow):
     def update_language(self):
         for w,en,fr in self.labels+self.buttons:w.setText(self.tr(en,fr))
         self.search.setPlaceholderText(self.tr("Search name, username or ID…","Rechercher nom, pseudo ou ID…"))
-        self.table.setHorizontalHeaderLabels(self.tr(["✓","Conversation","Category","Last message","Archived","Reason / last seen","Queue state","ID"],["✓","Conversation","Catégorie","Dernier message","Archivée","Motif / connexion","État file","ID"]))
+        self.table.setHorizontalHeaderLabels(self.tr(["✓","Conversation","Category","Last message","Archived","Reason / last seen","Queue state","ID"],["✓","Conversation","Catégorie","Dernier msg","Archivée","Motif / connexion","État file","ID"]))
         val=self.category.currentData();self.category.blockSignals(True);self.category.clear()
         for key,en,fr in [("all","All dialogs","Toutes"),("selected","Checked","Cochées"),("excluded","Excluded","Exclues"),("failed","Failed / uncertain","Échecs / incertains"),("archived","Archived","Archivées")]:
             self.category.addItem(self.tr(en,fr),key)
@@ -384,6 +390,17 @@ QProgressBar{{border:1px solid {border};border-radius:6px;background:{card};text
         dialog=QDialog(self);dialog.setWindowTitle(self.tr("Local operation history","Historique local"));dialog.resize(820,480);layout=QVBoxLayout(dialog)
         view=QPlainTextEdit();view.setReadOnly(True)
         view.setPlainText("\n\n".join(str(e["at"])+"\n"+"\n".join(x["status"]+" | "+x["action"]+" | "+x["name"]+" | "+x["detail"] for x in e["items"]) for e in entries));layout.addWidget(view);dialog.exec()
+    def show_licenses(self):
+        import shutil
+        root=Path(getattr(sys,"_MEIPASS",Path(__file__).parent))
+        bundle=root/"legal-materials.zip"
+        text=self.tr("Original application: MIT. Qt/PySide/Shiboken: LGPLv3 and applicable third-party licenses. Modified compatible libraries may be used to rebuild this application; reverse engineering for debugging those modifications is permitted. Source and build materials: https://github.com/mohamedoumarougarba-til227/telegramClean/releases","Application originale : MIT. Qt/PySide/Shiboken : LGPLv3 et licences tierces applicables. Vous pouvez reconstruire avec des bibliothèques compatibles modifiées ; leur rétro-ingénierie pour débogage est autorisée. Sources et éléments de compilation : https://github.com/mohamedoumarougarba-til227/telegramClean/releases")
+        QMessageBox.information(self,"telegramClean — Licenses",text)
+        if bundle.is_file():
+            target,_=QFileDialog.getSaveFileName(self,self.tr("Save complete license materials","Enregistrer les licences complètes"),"telegramClean-legal-materials.zip","ZIP (*.zip)")
+            if target:shutil.copyfile(bundle,target)
+        else:
+            QDesktopServices.openUrl(QUrl("https://github.com/mohamedoumarougarba-til227/telegramClean/blob/main/THIRD_PARTY_NOTICES.md"))
     def notify(self,text,error=False,each=False):
         if not (self.notify_errors.isChecked() if each else self.notify_end.isChecked()):return
         if self.tray.isVisible() and QSystemTrayIcon.supportsMessages():

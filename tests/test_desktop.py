@@ -7,6 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QFont,QFontDatabase
 from PySide6.QtTest import QTest
+from PySide6.QtCore import QTimer
 from desktop import Window
 from state import Store,Job
 
@@ -82,6 +83,29 @@ class DesktopTests(unittest.TestCase):
             w.search.setText("Demo");QTest.qWait(100)
             w.account_label.setText("DEMO / FICTIONAL DATA")
             self.assertTrue(w.grab().save(str(p/"demo-search.png")))
+            w.search.clear()
+            w.excluded.add("3");w.refresh()
+            def capture_dialog(name):
+                dialog=self.app.activeModalWidget()
+                if dialog is not None:
+                    dialog.grab().save(str(p/name))
+                    dialog.accept()
+            QTimer.singleShot(300,lambda:capture_dialog("demo-exclusions.png"))
+            QTimer.singleShot(2000,lambda:self.app.activeModalWidget().reject() if self.app.activeModalWidget() else None)
+            w.exclusions()
+            self.assertTrue((p/"demo-exclusions.png").is_file())
+            w.job.prepare([w.rows["1"],w.rows["2"]],"archive")
+            item=w.job.take();w.job.finish(item["id"],"done","Fictional test: archived")
+            w.job.take();w.busy="job";w.refresh();w.controls()
+            w.status_text("DEMO / FICTIONAL JOB — no Telegram connection")
+            w.account_label.setText("DEMO / FICTIONAL DATA")
+            self.assertTrue(w.grab().save(str(p/"demo-job.png")))
+            w.job.finish("2","failed","Fictional test: connection lost")
+            w.busy=None;w.refresh();w.controls()
+            QTimer.singleShot(300,lambda:capture_dialog("demo-history.png"))
+            QTimer.singleShot(2000,lambda:self.app.activeModalWidget().reject() if self.app.activeModalWidget() else None)
+            w.history()
+            self.assertTrue((p/"demo-history.png").is_file())
 
     def test_transport_loss_reenables_scan_without_mutations(self):
         w=self.window

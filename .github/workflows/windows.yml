@@ -4,6 +4,8 @@ on:
     branches: [main]
   push:
     branches: [main]
+    paths-ignore:
+      - 'release-approval.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,14 +25,23 @@ jobs:
         shell: pwsh
         run: |
           "LOCALAPPDATA=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+      - name: Install exact dependencies in clean environment
+        shell: pwsh
+        run: |
+          python -m venv .release-venv
+          .release-venv/Scripts/python.exe -m pip install -r requirements-lock-windows.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Join-Path $PWD '.release-venv/Scripts') | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Check syntax
         run: python -m compileall -q cleaner.py engine.py state.py desktop.py tests
       - name: Offline regression tests and native Qt captures
         run: python -m unittest discover -s tests -v
+      - name: Collect exact upstream source and legal materials
+        run: python scripts/collect_release_materials.py
       - name: Build single-file candidate
         run: python -m PyInstaller --noconfirm --clean telegramClean.spec
+      - name: Audit actual bundled components
+        run: python scripts/audit_bundle.py
       - name: Verify isolated EXE launch and controlled close
         shell: pwsh
         run: |
@@ -61,6 +72,13 @@ jobs:
             dist/SHA256.txt
             dist/dependencies.txt
             dist/bundled-files.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corresponding-source-and-legal-materials
+          path: |
+            release-materials/sources/
+            release-materials/source-manifest.json
+            release-materials/legal-materials.zip
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-interface-screenshots

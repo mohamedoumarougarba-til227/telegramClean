@@ -2,7 +2,7 @@
 from pathlib import Path
 import json
 a = Analysis(
-    ['desktop.py'], pathex=[], binaries=[], datas=[],
+    ['desktop.py'], pathex=[], binaries=[], datas=[('legal-materials.zip','.')],
     hiddenimports=['keyring.backends.Windows'],
     hookspath=[], hooksconfig={}, runtime_hooks=[],
     excludes=['PySide6.QtPdf','PySide6.QtPdfWidgets','PySide6.QtWebEngineCore',
@@ -13,7 +13,10 @@ a = Analysis(
 # The imageformat PDF plugin can pull in QtPdf even without an import.
 def unwanted(entry):
     name=Path(entry[0]).name.lower()
-    return name in ('qpdf.dll','qt6pdf.dll','qt6pdfwidgets.dll') or name.startswith('qt6webengine')
+    # No application QTranslator, OpenGL widget or Qt OpenSSL client is used.
+    return (name in ('qpdf.dll','qt6pdf.dll','qt6pdfwidgets.dll','opengl32sw.dll',
+                     'qopensslbackend.dll','libcrypto-3-x64.dll','libssl-3-x64.dll')
+            or name.startswith('qt6webengine') or name.endswith('.qm'))
 a.binaries=[x for x in a.binaries if not unwanted(x)]
 a.datas=[x for x in a.datas if not unwanted(x)]
 Path('build').mkdir(exist_ok=True)

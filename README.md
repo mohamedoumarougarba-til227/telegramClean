@@ -10,6 +10,8 @@
 
 ![Illustrated layout with fictional data; not a live screenshot](assets/preview.svg)
 
+RC2 is under validation: the new Windows build is a single executable, without adjacent runtime files. The published RC1 source remains available until the RC2 distribution and corresponding-source gates are complete.
+
 ## Features
 
 - Native Qt interface; English by default, French, light/dark themes.
@@ -30,7 +32,7 @@
 3. Connect via QR (Telegram mobile → Settings → Devices → Link Desktop Device) or code.
 4. Scan, review the checkboxes and exclusions, then archive or clean.
 
-Portable Windows builds, when attached to the release after packaging checks, contain the executable plus its runtime files. Download the checksum and corresponding source materials from the same release. Extract the entire directory; no installed Python is necessary. The executable is not Authenticode-signed.
+RC1 is a source release. The RC2 standalone EXE will be attached directly to GitHub Releases only after the Windows and redistribution gates pass. No Python, BAT, installer or adjacent runtime is required for that executable. The executable is not Authenticode-signed. See [distribution and rebuild instructions](docs/RC2-DISTRIBUTION.md).
 
 Developers: `python -m pip install -r requirements.txt`, `python desktop.py`, `python -m unittest discover -s tests -v`.
 
