@@ -31,3 +31,18 @@ class QueueTests(unittest.TestCase):
     def test_settings_round_trip(self):
         self.store.set_settings({"language":"fr","theme":"dark"})
         self.assertEqual(Store(self.path).settings()["language"],"fr")
+
+    def test_retry_keeps_success_and_uncertain_and_unselected_pending(self):
+        self.job.prepare([{"id":str(i),"name":str(i)} for i in range(1,6)],"delete")
+        for status in ("done","uncertain","failed"):
+            item=self.job.take()
+            self.job.finish(item["id"],status,"test")
+        self.job.retry_pending({"3","4"})
+        self.assertEqual(self.job.take()["id"],"3")
+        self.job.finish("3","done","ok")
+        self.assertEqual(self.job.take()["id"],"4")
+        self.job.finish("4","done","ok")
+        self.assertIsNone(self.job.take())
+        self.assertEqual(self.job.get("1")["status"],"done")
+        self.assertEqual(self.job.get("2")["status"],"uncertain")
+        self.assertEqual(self.job.get("5")["status"],"pending")

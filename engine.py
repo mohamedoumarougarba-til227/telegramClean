@@ -33,17 +33,71 @@ class Engine:
         self.client=None
         self.stop=threading.Event()
         self.loop=asyncio.new_event_loop()
-        threading.Thread(target=self.loop.run_forever,daemon=True).start()
+        self.active=None
+        self.closing=False
+        self.thread=threading.Thread(target=self.loop.run_forever,daemon=True)
+        self.thread.start()
+        self.loop.call_soon_threadsafe(self.watch_transport)
+
+    def connected(self):
+        return bool(self.client and self.client.is_connected())
+
+    def watch_transport(self):
+        if self.closing:
+            return
+        self.post("transport",self.connected())
+        self.loop.call_later(1,self.watch_transport)
+
+    async def ensure_account(self,account):
+        if self.client is None:
+            raise RuntimeError("Connect before scanning.")
+        if not self.connected():
+            self.post("status","Reconnecting saved Telegram session...")
+            await asyncio.wait_for(self.client.connect(),timeout=25)
+        if not await self.api_call(self.client.is_user_authorized):
+            await self.client.disconnect()
+            self.client=None
+            self.post("account",None,"Session expired; sign in again.")
+            raise RuntimeError("Session expired; sign in again.")
+        me=await self.api_call(self.client.get_me)
+        if not me or me.id!=account:
+            await self.client.disconnect()
+            self.client=None
+            self.post("account",None,"Account mismatch")
+            raise RuntimeError("Account mismatch; reconnect before proceeding.")
+        self.post("transport",True)
+
+    async def shutdown(self):
+        # Executed on the worker loop, including the disconnect invocation.
+        self.closing=True
+        self.stop.set()
+        task=self.active
+        if task and not task.done():
+            task.cancel()
+            await asyncio.wait({task},timeout=3)
+        if self.client is not None:
+            await asyncio.wait_for(self.client.disconnect(),timeout=4)
+            self.client=None
+
+    def request_shutdown(self):
+        return asyncio.run_coroutine_threadsafe(self.shutdown(),self.loop)
 
     def start(self,coro):
         self.stop.clear()
         return asyncio.run_coroutine_threadsafe(self.guard(coro),self.loop)
 
     async def guard(self,coro):
+        self.active=asyncio.current_task()
         try:
             await coro
+        except asyncio.CancelledError:
+            self.post("error","Operation interrupted; review uncertain requests.")
+            raise
         except Exception as exc:
             self.post("error",type(exc).__name__+": "+str(exc))
+        finally:
+            self.active=None
+            self.post("transport",self.connected())
 
     async def qr_auth(self):
         qr=await self.api_call(self.client.qr_login)
@@ -83,12 +137,21 @@ class Engine:
         code=await self.ask(prompts[delivery]+'\nSaisissez le code ici :',True)
         await self.api_call(lambda:self.client.sign_in(phone,code,phone_code_hash=sent.phone_code_hash))
     async def ask(self,prompt,secret=False):
-        answer=queue.Queue(); self.post('ask',prompt,secret,answer); v=await asyncio.to_thread(answer.get)
-        if not v: raise RuntimeError('Connexion annulée.')
-        return v
+        answer=queue.Queue()
+        self.post('ask',prompt,secret,answer)
+        while not self.stop.is_set():
+            try:
+                v=answer.get_nowait()
+            except queue.Empty:
+                await asyncio.sleep(.1)
+                continue
+            if v:
+                return v
+            break
+        raise InterruptedError('Connexion annulée.')
     async def api_call(self,fn):
         while not self.stop.is_set():
-            try: return await fn()
+            try: return await asyncio.wait_for(fn(),timeout=90)
             except errors.FloodWaitError as e:
                 end=time.monotonic()+e.seconds+1
                 while time.monotonic()<end:
@@ -99,14 +162,16 @@ class Engine:
         try:
             me=await self.connect(api,h,phone,mode)
         except Exception:
-            if self.client: await self.client.disconnect()
+            if self.client:
+                try: await asyncio.wait_for(self.client.disconnect(),timeout=5)
+                except Exception: pass
             self.client=None
             raise
         self.post('account',me.id,f'Connecté : {me.first_name} (ID {me.id})')
         self.post('done','Connexion réussie. Cliquez sur Analyser / Actualiser.')
     async def connect(self,api,h,phone,mode):
         if self.client: await self.client.disconnect()
-        self.client=TelegramClient(str(ROOT/'session'),api,h,flood_sleep_threshold=0)
+        self.client=TelegramClient(str(ROOT/'session'),api,h,flood_sleep_threshold=0,request_retries=0,auto_reconnect=False,raise_last_call_error=True)
         await self.api_call(self.client.connect)
         if not await self.client.is_user_authorized():
             try:
@@ -119,6 +184,7 @@ class Engine:
         if me.bot: raise RuntimeError('Connectez un compte utilisateur et non un bot.')
         return me
     async def scan_async(self,me,months,hidden,keep,recent):
+        await self.ensure_account(me)
         threshold=cutoff(months); rows=[]; seen=set()
         dialogs=await self.api_call(lambda:self.client.get_dialogs(limit=None,ignore_migrated=True))
         for n,d in enumerate(dialogs,1):
@@ -148,7 +214,8 @@ class Engine:
                                 full=await self.api_call(lambda:self.client.get_messages(d.input_entity,limit=None))
                                 if full and all(isinstance(m,types.MessageService) and isinstance(m.action,types.MessageActionContactSignUp) for m in full): cat='Notification'; reason='Uniquement notifications d’inscription'; auto=allowed=True
                         except InterruptedError: break
-                        except Exception: pass
+                        except (ConnectionError,OSError,asyncio.TimeoutError): raise
+                        except errors.RPCError: pass
             elif isinstance(e,types.Channel) and e.broadcast: cat='Canal'; reason='Se désabonner'; auto=allowed=True
             elif isinstance(e,(types.Chat,types.Channel)) and d.is_group:
                 cat='Groupe'; auto=old(date,threshold); allowed=auto or (recent and bool(date)); reason='Dernier message ancien' if auto else 'Groupe récent ou date inconnue'
@@ -170,9 +237,7 @@ class Engine:
         self.post("done","Disconnected")
 
     async def run_job(self,job,rows,account):
-        me=await self.api_call(self.client.get_me)
-        if not me or me.id!=account:
-            raise RuntimeError("Account mismatch; reconnect before proceeding.")
+        await self.ensure_account(account)
         report=REPORTS/("job_"+datetime.now().strftime("%Y%m%d_%H%M%S_%f")+".csv")
         try:
             with report.open("w",encoding="utf-8-sig",newline="") as f:
@@ -230,15 +295,20 @@ class Engine:
                             await self.api_call(lambda:self.client.delete_dialog(r["peer"],revoke=False))
                         job.finish(ident,"done","Archived" if item["action"]=="archive" else "Removed from own dialogs")
                         self.post("removed",ident,item["action"])
+                    except asyncio.CancelledError:
+                        job.finish(ident,"uncertain" if mutation_started else "pending","Interrupted; verify Telegram before retrying." if mutation_started else "Stopped before mutation")
+                        raise
                     except Exception as exc:
                         detail=("Bot blocked; " if blocked else "")+type(exc).__name__+": "+str(exc)
-                        uncertain=mutation_started and not isinstance(exc,errors.RPCError)
+                        uncertain=mutation_started and (blocked or not isinstance(exc,errors.RPCError) or isinstance(exc,errors.ServerError))
                         job.finish(ident,"uncertain" if uncertain else "failed",detail)
                         self.post("item_error",ident,detail)
                     result=job.get(ident)
                     writer.writerow([csv_safe(str(v)) for v in (ident,r["cat"] if r else "",item["action"],result["status"],result["detail"])])
                     f.flush()
                     self.post("job_changed")
+                    if not self.connected() or isinstance(result["detail"],str) and result["status"]=="uncertain":
+                        break  # Never continue a destructive batch after an ambiguous result.
                     await asyncio.sleep(1.2)
         finally:
             self.post("job_changed")

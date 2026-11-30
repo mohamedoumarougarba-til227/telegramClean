@@ -52,6 +52,7 @@ class Job:
         self.items=store.account(account).get("queue",[])
         self._paused=False
         self._stopped=False
+        self._retry_ids=None
         for item in self.items:
             if item["status"]=="running":
                 item.update(status="uncertain",detail="Previous process ended during a request; verify in Telegram.",updated=now())
@@ -67,7 +68,16 @@ class Job:
                 history.append({"at":now(),"items":copy.deepcopy(self.items)})
             self.items=[dict(id=str(row["id"]),name=row["name"],action=action,status="pending",detail="",updated=now()) for row in rows]
             self._paused=self._stopped=False
+            self._retry_ids=None
             self.store.update(self.account,queue=self.items,history=history)
+    def retry_pending(self,ids):
+        with self.lock:
+            for item in self.items:
+                if item["id"] in ids and item["status"] in ("failed","pending"):
+                    item.update(status="pending",detail="",updated=now())
+            self._paused=self._stopped=False
+            self._retry_ids=set(ids)
+            self.persist()
     def snapshot(self):
         with self.lock:
             return copy.deepcopy(self.items)
@@ -78,7 +88,7 @@ class Job:
             if self._paused or self._stopped:
                 return None
             for item in self.items:
-                if item["status"]=="pending":
+                if item["status"]=="pending" and (self._retry_ids is None or item["id"] in self._retry_ids):
                     item.update(status="running",updated=now())
                     self.persist()
                     return copy.deepcopy(item)

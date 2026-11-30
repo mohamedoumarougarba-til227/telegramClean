@@ -26,8 +26,12 @@ class DesktopTests(unittest.TestCase):
     def tearDown(self):
         self.window.close_requested=True
         self.window.close()
+        from PySide6.QtTest import QTest
+        for _ in range(100):
+            if self.window.allow_close:break
+            QTest.qWait(100)
+        self.assertTrue(self.window.allow_close)
         self.window.timer.stop()
-        self.window.engine.loop.call_soon_threadsafe(self.window.engine.loop.stop)
         self.window.deleteLater()
         self.app.processEvents()
         self.tmp.cleanup()
